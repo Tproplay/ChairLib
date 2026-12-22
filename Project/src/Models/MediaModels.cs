@@ -23,5 +23,4 @@ public sealed class CherryBombDefinition
 {
     public CherryBombType BombType { get; init; }
     public GameObject Prefab { get; init; } = null!;
-    public int ParticleId { get; init; }
 }

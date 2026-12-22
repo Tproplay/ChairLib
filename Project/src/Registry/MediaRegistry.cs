@@ -12,8 +12,6 @@ namespace ChairLib.Registry;
 /// </summary>
 public sealed class MediaRegistry
 {
-    public const int CherryParticleBaseId = 10000;
-
     private readonly Dictionary<ParticleType, GameObject> _particles = new();
     private readonly Dictionary<int, Sprite> _sprites = new();
     private readonly Dictionary<CherryBombType, CherryBombDefinition> _cherries = new();
@@ -52,14 +50,11 @@ public sealed class MediaRegistry
             return;
         }
 
-        int particleId = CherryParticleBaseId + (int)bombType;
         _cherries[bombType] = new CherryBombDefinition
         {
             BombType = bombType,
             Prefab = prefab,
-            ParticleId = particleId,
         };
-        _particles[(ParticleType)particleId] = prefab;
     }
 
     public bool TryGetCherryBomb(CherryBombType bombType, out CherryBombDefinition definition)

@@ -1,4 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.Reflection;
+using ChairLib.Models;
+using ChairLib.Platform;
 using HarmonyLib;
 using UnityEngine;
 
@@ -6,7 +10,8 @@ namespace ChairLib.Patches;
 
 /// <summary>
 /// Harmony patches supporting custom levels across <see cref="WaveManager"/>,
-/// <see cref="ConveyManager"/>, <see cref="InitBoard"/>, and <see cref="SynergyDisplay"/>.
+/// <see cref="ConveyManager"/>, <see cref="InitBoard"/>, <see cref="Board"/>,
+/// <see cref="InitZombieList"/>, <c>InGameUI</c>, and <see cref="SynergyDisplay"/>.
 /// </summary>
 [HarmonyPatch(typeof(WaveManager))]
 internal static class WaveManagerPatches
@@ -58,9 +63,95 @@ internal static class ConveyManagerPatches
     }
 }
 
+[HarmonyPatch(typeof(InitZombieList))]
+internal static class InitZombieListPatches
+{
+    private static PropertyInfo? _zombieToSpawnsProp;
+    private static FieldInfo? _zombieToSpawnsField;
+    private static MethodInfo? _addMethod;
+    private static bool _resolved;
+
+    [HarmonyPatch("PickZombie")]
+    [HarmonyPrefix]
+    private static void PickZombie_Prefix()
+    {
+        if (!Core.Levels.TryGetCurrent(out var level)) return;
+
+        var allowed = level.AllowedZombies();
+        if (allowed == null || allowed.Count == 0) return;
+
+        try
+        {
+            if (!_resolved)
+            {
+                _resolved = true;
+                var type = typeof(InitZombieList);
+                _zombieToSpawnsProp = type.GetProperty("zombieToSpawns", BindingFlags.Public | BindingFlags.Static);
+                _zombieToSpawnsField = type.GetField("zombieToSpawns", BindingFlags.Public | BindingFlags.Static);
+            }
+
+            object? set = _zombieToSpawnsProp?.GetValue(null) ?? _zombieToSpawnsField?.GetValue(null);
+            if (set == null) return;
+
+            _addMethod ??= set.GetType().GetMethod("Add", new[] { typeof(ZombieType) });
+            if (_addMethod == null) return;
+
+            for (int i = 0; i < allowed.Count; i++)
+                _addMethod.Invoke(set, new object[] { allowed[i] });
+        }
+        catch (Exception ex)
+        {
+            ChairLog.Warn($"Failed to inject AllowedZombies for custom level '{level.Name}': {ex.Message}");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Board))]
+internal static class BoardLevelPatches
+{
+    [HarmonyPatch("Start")]
+    [HarmonyPostfix]
+    private static void Start_Postfix(Board __instance)
+    {
+        if (__instance == null || !Core.Levels.TryGetCurrent(out var level))
+            return;
+
+        try
+        {
+            __instance.theSun = level.StartingSun;
+
+            var initialPlants = level.InitialPlants();
+            if (initialPlants != null && CreatePlant.Instance != null)
+            {
+                for (int i = 0; i < initialPlants.Count; i++)
+                {
+                    var (col, row, plantType) = initialPlants[i];
+                    CreatePlant.Instance.SetPlant(col, row, plantType);
+                }
+            }
+
+            level.OnBoardStart?.Invoke(__instance);
+        }
+        catch (Exception ex)
+        {
+            ChairLog.Error($"Failed to initialize custom level '{level.Name}': {ex.Message}");
+        }
+    }
+}
+
 [HarmonyPatch(typeof(InitBoard))]
 internal static class InitBoardPatches
 {
+    [HarmonyPatch("Start")]
+    [HarmonyPostfix]
+    private static void Start_Postfix(InitBoard __instance)
+    {
+        if (__instance == null || !Core.Levels.TryGetCurrent(out var level))
+            return;
+
+        level.OnInitBoard?.Invoke(__instance);
+    }
+
     [HarmonyPatch("PreSelectCard")]
     [HarmonyPostfix]
     private static void PreSelectCard_Postfix(InitBoard __instance)
@@ -116,6 +207,50 @@ internal static class InitBoardPatches
                 if (debuffs[i] >= 0)
                     data.travelDebuffs.Add((TravelDebuff)debuffs[i]);
             }
+        }
+    }
+}
+
+/// <summary>
+/// Late-bound patch for <c>InGameUI.SetUniqueText</c> to avoid a hard compile-time reference
+/// on <c>Unity.TextMeshPro</c> when setting custom level titles.
+/// </summary>
+[HarmonyPatch]
+internal static class InGameUILevelPatches
+{
+    private static MethodInfo? _targetMethod;
+    private static MethodInfo? _changeStringMethod;
+    private static bool _resolved;
+
+    private static bool Prepare() => Resolve() != null;
+
+    private static MethodBase? TargetMethod() => Resolve();
+
+    private static MethodInfo? Resolve()
+    {
+        if (_resolved) return _targetMethod;
+        _resolved = true;
+
+        var uiType = typeof(InGameUI);
+        _targetMethod = AccessTools.Method(uiType, "SetUniqueText");
+        _changeStringMethod = AccessTools.Method(uiType, "ChangeString");
+        return _targetMethod;
+    }
+
+    [HarmonyPostfix]
+    private static void Postfix(object __instance, object T)
+    {
+        if (__instance == null || _changeStringMethod == null) return;
+        if (!Core.Levels.TryGetCurrent(out var level) || string.IsNullOrEmpty(level.Name))
+            return;
+
+        try
+        {
+            _changeStringMethod.Invoke(__instance, new[] { T, level.Name });
+        }
+        catch (Exception ex)
+        {
+            ChairLog.Warn($"Failed to set custom level title: {ex.Message}");
         }
     }
 }

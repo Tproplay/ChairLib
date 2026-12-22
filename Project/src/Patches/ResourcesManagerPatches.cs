@@ -24,8 +24,27 @@ internal static class ResourcesManagerPatches
         ApplyCustomZombies(__instance);
         ApplyCustomSkins(__instance);
         MediaInjectionPatches.ApplyAll(__instance);
+        ApplyTypeMgrCollections();
 
         Core.State = RegistrationState.Applied;
+    }
+
+    private static void ApplyTypeMgrCollections()
+    {
+        try
+        {
+            var prop = typeof(TypeMgr).GetProperty("UncrashablePlants", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+            object? set = prop?.GetValue(null);
+            var addMethod = set?.GetType().GetMethod("Add", new[] { typeof(PlantType) });
+            if (set == null || addMethod == null) return;
+
+            foreach (var plantType in Core.TypeTags.GetPlantsWithTag(PlantTypeTag.Uncrashable))
+                addMethod.Invoke(set, new object[] { plantType });
+        }
+        catch (Exception ex)
+        {
+            ChairLog.Warn($"Failed to inject TypeMgr.UncrashablePlants: {ex.Message}");
+        }
     }
 
     [HarmonyPatch(nameof(ResourcesManager.SetSkin))]

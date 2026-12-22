@@ -104,4 +104,14 @@ public sealed class TypeTagRegistry
         }
         return false;
     }
+
+    /// <summary>Returns all plant types registered with the given trait flag.</summary>
+    public IEnumerable<PlantType> GetPlantsWithTag(PlantTypeTag tag)
+    {
+        foreach (var kvp in _plantTags)
+        {
+            if ((kvp.Value & tag) != 0)
+                yield return kvp.Key;
+        }
+    }
 }
