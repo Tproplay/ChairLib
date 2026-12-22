@@ -7,17 +7,25 @@ namespace ChairLib.Patches;
 /// <summary>
 /// Late-bound bridge and Harmony patch for <c>InGameText.ShowText</c>, avoiding a hard
 /// compile-time dependency on <c>Core.dll</c> / <c>Il2CppCore.dll</c>.
-/// Suppresses the native unlock hint toast when a custom <c>BanMix</c> rule cancels mixing.
+/// Uses a scoped suppression depth counter so <c>BanMix</c> cannot leave a sticky flag armed.
 /// </summary>
 [HarmonyPatch]
 internal static class InGameTextPatches
 {
-    internal static bool SuppressNextUnlockHint;
+    private static int _suppressUnlockHintDepth;
 
     private static Type? _inGameTextType;
     private static PropertyInfo? _instanceProp;
     private static MethodInfo? _showTextMethod;
     private static bool _resolved;
+
+    internal static void BeginSuppressUnlockHint() => _suppressUnlockHintDepth++;
+
+    internal static void EndSuppressUnlockHint()
+    {
+        if (_suppressUnlockHintDepth > 0)
+            _suppressUnlockHintDepth--;
+    }
 
     private static bool Prepare() => ResolveTarget() != null;
 
@@ -57,11 +65,8 @@ internal static class InGameTextPatches
     [HarmonyPrefix]
     private static bool Prefix(string text, float time)
     {
-        if (SuppressNextUnlockHint && text == "通关挑战模式解锁配方" && time == 7f)
-        {
-            SuppressNextUnlockHint = false;
+        if (_suppressUnlockHintDepth > 0 && text == "通关挑战模式解锁配方" && time == 7f)
             return false;
-        }
         return true;
     }
 }

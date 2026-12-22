@@ -7,7 +7,7 @@ namespace ChairLib.Registry;
 
 /// <summary>
 /// Centralized registry for Phase 1 gameplay extensions:
-/// ultimate / strong-ultimate plants, super skills, 3-plant MixBomb fusions,
+/// ultimate / strong-ultimate plants, super skills, 3-plant MixBomb fusions (indexed by center plant),
 /// conditional BanMix rules, OnMix callbacks, and custom card registrations.
 /// </summary>
 public sealed class GameplayRegistry
@@ -16,6 +16,7 @@ public sealed class GameplayRegistry
     private readonly Dictionary<PlantType, int> _strongUltimatePlants = new();
     private readonly Dictionary<PlantType, SuperSkillDefinition> _superSkills = new();
     private readonly Dictionary<(PlantType Left, PlantType Center, PlantType Right), MixBombRecipe> _mixBombFusions = new();
+    private readonly Dictionary<PlantType, List<MixBombRecipe>> _mixBombByCenter = new();
     private readonly Dictionary<PlantType, BanMixRule> _banMixRules = new();
     private readonly Dictionary<(PlantType First, PlantType Second), List<Action<Plant>>> _onMixEvents = new();
     private readonly List<CardRegistration> _cards = new();
@@ -64,6 +65,13 @@ public sealed class GameplayRegistry
         {
             recipe = new MixBombRecipe { Left = left, Center = center, Right = right };
             _mixBombFusions[key] = recipe;
+
+            if (!_mixBombByCenter.TryGetValue(center, out var byCenter))
+            {
+                byCenter = new List<MixBombRecipe>();
+                _mixBombByCenter[center] = byCenter;
+            }
+            byCenter.Add(recipe);
         }
 
         if (onSuccess != null) recipe.OnSuccess.Add(onSuccess);
@@ -81,6 +89,17 @@ public sealed class GameplayRegistry
             if (mid == null || CreatePlant.Instance == null) return;
             CreatePlant.Instance.SetPlant(mid.thePlantColumn, mid.thePlantRow, resultPlantType);
         });
+    }
+
+    public bool TryGetMixBombRecipes(PlantType centerPlantType, out IReadOnlyList<MixBombRecipe> recipes)
+    {
+        if (_mixBombByCenter.TryGetValue(centerPlantType, out var list))
+        {
+            recipes = list;
+            return true;
+        }
+        recipes = Array.Empty<MixBombRecipe>();
+        return false;
     }
 
     public void RegisterBanMix(

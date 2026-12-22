@@ -5,12 +5,12 @@ namespace ChairLib.Registry;
 
 /// <summary>
 /// Centralized registry for plant and zombie <see cref="TypeMgr"/> trait flags,
-/// including per-plant skin overrides (tri-state: <c>null</c> = inherit native, <c>true</c>/<c>false</c> = force).
+/// including skin-scoped tri-state overrides (<c>null</c> = inherit native, <c>true</c>/<c>false</c> = force).
 /// </summary>
 public sealed class TypeTagRegistry
 {
     private readonly Dictionary<PlantType, PlantTypeTag> _plantTags = new();
-    private readonly Dictionary<(PlantType Plant, PlantTypeTag Tag), bool> _plantSkinOverrides = new();
+    private readonly Dictionary<(PlantType Plant, int SkinIndex, PlantTypeTag Tag), bool> _plantSkinOverrides = new();
     private readonly Dictionary<ZombieType, ZombieTypeTag> _zombieTags = new();
 
     /// <summary>Adds one or more trait flags to a plant type.</summary>
@@ -32,10 +32,13 @@ public sealed class TypeTagRegistry
             _plantTags[plantType] = updated;
     }
 
-    /// <summary>Sets a tri-state skin override for a specific plant trait (<c>null</c> removes override).</summary>
-    public void SetPlantSkinOverride(PlantType plantType, PlantTypeTag singleTag, bool? value)
+    /// <summary>
+    /// Sets a tri-state override for a specific plant trait when <paramref name="skinIndex"/> is active
+    /// (<c>null</c> removes the override).
+    /// </summary>
+    public void SetPlantSkinOverride(PlantType plantType, int skinIndex, PlantTypeTag singleTag, bool? value)
     {
-        var key = (plantType, singleTag);
+        var key = (plantType, skinIndex, singleTag);
         if (value.HasValue)
             _plantSkinOverrides[key] = value.Value;
         else
@@ -62,7 +65,7 @@ public sealed class TypeTagRegistry
     }
 
     /// <summary>
-    /// Resolves whether a plant has a specific tag override.
+    /// Resolves whether a plant has a specific tag override for its currently active skin.
     /// Returns <c>true</c> if ChairLib overrides the native result (stored in <paramref name="result"/>),
     /// or <c>false</c> to fall through to native <see cref="TypeMgr"/>.
     /// </summary>
@@ -74,7 +77,8 @@ public sealed class TypeTagRegistry
             return true;
         }
 
-        if (_plantSkinOverrides.TryGetValue((plantType, tag), out var overrideValue))
+        int activeSkinIndex = Core.Skins.GetSavedSkinIndex((int)plantType) ?? 0;
+        if (_plantSkinOverrides.TryGetValue((plantType, activeSkinIndex, tag), out var overrideValue))
         {
             result = overrideValue;
             return true;

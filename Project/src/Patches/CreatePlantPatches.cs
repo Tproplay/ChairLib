@@ -21,21 +21,41 @@ internal static class CreatePlantPatches
         }
     }
 
+    [HarmonyPrefix]
+    [HarmonyPatch("Lim")]
+    private static void Lim_Prefix(ref PlantType theSeedType, ref bool __state)
+    {
+        __state = false;
+        if (!Core.Gameplay.TryGetBanMixRule(theSeedType, out var rule)) return;
+        if (!rule.CanMix())
+        {
+            InGameTextPatches.BeginSuppressUnlockHint();
+            __state = true;
+        }
+    }
+
     [HarmonyPostfix]
     [HarmonyPatch("Lim")]
-    private static void Lim_Postfix(ref PlantType theSeedType, ref bool __result)
+    private static void Lim_Postfix(ref PlantType theSeedType, ref bool __result, bool __state)
     {
         if (!Core.Gameplay.TryGetBanMixRule(theSeedType, out var rule)) return;
 
-        if (rule.CanMix())
+        if (!__state)
         {
             rule.OnAllowed?.Invoke();
             return;
         }
 
         __result = true;
-        InGameTextPatches.SuppressNextUnlockHint = true;
         rule.OnBlocked?.Invoke();
+    }
+
+    [HarmonyFinalizer]
+    [HarmonyPatch("Lim")]
+    private static void Lim_Finalizer(bool __state)
+    {
+        if (__state)
+            InGameTextPatches.EndSuppressUnlockHint();
     }
 
     [HarmonyPostfix]
@@ -62,16 +82,17 @@ internal static class CreatePlantPatches
         {
             __result = true;
             InGameTextPatches.Show("This fusion is only available in Travel or Abyss mode.", 4f);
+            return;
         }
-        else if (TravelMgr.Instance == null ||
-                 boardTag.enableAllTravelPlant ||
-                 boardTag.isSuperRandom ||
-                 boardTag.isUltimateSuperRandom ||
-                 TravelMgr.Instance.data.unlockedPlants.Contains((TravelUnlocks)unlockId))
-        {
-            __result = false;
-        }
-        else
+
+        bool isUnlocked = TravelMgr.Instance == null ||
+                          boardTag.enableAllTravelPlant ||
+                          boardTag.isSuperRandom ||
+                          boardTag.isUltimateSuperRandom ||
+                          TravelMgr.Instance.data.unlockedPlants.Contains((TravelUnlocks)unlockId);
+
+        // Only block when locked; never overwrite a vanilla __result = true rejection back to false.
+        if (!isUnlocked)
         {
             __result = true;
             InGameTextPatches.Show("This fusion must be unlocked first.", 4f);

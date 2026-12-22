@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using ChairLib.Platform;
 using UnityEngine;
@@ -11,6 +12,13 @@ namespace ChairLib.Patches;
 /// </summary>
 internal static class MediaInjectionPatches
 {
+    private static readonly HashSet<BulletType> InjectedSkinBullets = new();
+
+    private static bool _soundReflectionResolved;
+    private static object? _soundDictCache;
+    private static PropertyInfo? _soundIndexerCache;
+    private static Type? _soundKeyTypeCache;
+
     internal static void ApplyAll(ResourcesManager rm)
     {
         if (rm == null) return;
@@ -67,23 +75,15 @@ internal static class MediaInjectionPatches
 
             foreach (var skinDef in kvp.Value)
             {
+                if (InjectedSkinBullets.Contains(skinDef.SkinBulletType))
+                    continue;
+
                 try
                 {
                     var prefab = skinDef.Prefab;
                     if (prefab == null) continue;
 
-                    var components = sourcePrefab.GetComponents<Component>();
-                    if (components != null)
-                    {
-                        for (int i = 0; i < components.Count; i++)
-                        {
-                            var comp = components[i];
-                            if (comp == null) continue;
-                            var il2CppType = comp.GetIl2CppType();
-                            if (!prefab.TryGetComponent(il2CppType, out var existing) || existing == null)
-                                prefab.AddComponent(il2CppType);
-                        }
-                    }
+                    CopyMissingBulletComponents(sourcePrefab, prefab);
 
                     if (!prefab.TryGetComponent<Bullet>(out var bullet) || bullet == null)
                     {
@@ -95,12 +95,35 @@ internal static class MediaInjectionPatches
                     rm.bulletPrefabs[skinDef.SkinBulletType] = prefab;
                     if (!rm.allBullets.Contains(skinDef.SkinBulletType))
                         rm.allBullets.Add(skinDef.SkinBulletType);
+
+                    InjectedSkinBullets.Add(skinDef.SkinBulletType);
                 }
                 catch (Exception ex)
                 {
                     ChairLog.Error($"Failed to inject skin BulletType({(int)skinDef.SkinBulletType}): {ex.Message}");
                 }
             }
+        }
+    }
+
+    private static void CopyMissingBulletComponents(GameObject sourcePrefab, GameObject targetPrefab)
+    {
+        var components = sourcePrefab.GetComponents<Component>();
+        if (components == null) return;
+
+        for (int i = 0; i < components.Count; i++)
+        {
+            var comp = components[i];
+            if (comp == null) continue;
+
+            var il2CppType = comp.GetIl2CppType();
+            string typeName = il2CppType.Name;
+            // Skip core transform/visual components so we do not corrupt a skin prefab's hierarchy or renderer.
+            if (typeName == nameof(Transform) || typeName == nameof(RectTransform) || typeName == nameof(SpriteRenderer))
+                continue;
+
+            if (!targetPrefab.TryGetComponent(il2CppType, out var existing) || existing == null)
+                targetPrefab.AddComponent(il2CppType);
         }
     }
 
@@ -148,23 +171,28 @@ internal static class MediaInjectionPatches
 
         try
         {
-            // Late-bind GameAPP.soundManager.sounds so ChairLib builds without UnityEngine.AudioModule.
-            var soundMgr = typeof(GameAPP).GetProperty("soundManager", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
-                           ?? typeof(GameAPP).GetField("soundManager", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
-            if (soundMgr == null) return;
+            if (!_soundReflectionResolved)
+            {
+                _soundReflectionResolved = true;
+                var soundMgr = typeof(GameAPP).GetProperty("soundManager", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                               ?? typeof(GameAPP).GetField("soundManager", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+                if (soundMgr != null)
+                {
+                    _soundDictCache = soundMgr.GetType().GetProperty("sounds", BindingFlags.Public | BindingFlags.Instance)?.GetValue(soundMgr)
+                                      ?? soundMgr.GetType().GetField("sounds", BindingFlags.Public | BindingFlags.Instance)?.GetValue(soundMgr);
+                    _soundIndexerCache = _soundDictCache?.GetType().GetProperty("Item");
+                    if (_soundIndexerCache != null)
+                        _soundKeyTypeCache = _soundIndexerCache.GetIndexParameters()[0].ParameterType;
+                }
+            }
 
-            var soundsDict = soundMgr.GetType().GetProperty("sounds", BindingFlags.Public | BindingFlags.Instance)?.GetValue(soundMgr)
-                             ?? soundMgr.GetType().GetField("sounds", BindingFlags.Public | BindingFlags.Instance)?.GetValue(soundMgr);
-            if (soundsDict == null) return;
+            if (_soundDictCache == null || _soundIndexerCache == null || _soundKeyTypeCache == null)
+                return;
 
-            var indexer = soundsDict.GetType().GetProperty("Item");
-            if (indexer == null) return;
-
-            var keyType = indexer.GetIndexParameters()[0].ParameterType;
             foreach (var kvp in Core.Media.Sounds)
             {
-                var enumKey = Enum.ToObject(keyType, kvp.Key);
-                indexer.SetValue(soundsDict, kvp.Value, new[] { enumKey });
+                var enumKey = Enum.ToObject(_soundKeyTypeCache, kvp.Key);
+                _soundIndexerCache.SetValue(_soundDictCache, kvp.Value, new[] { enumKey });
             }
         }
         catch (Exception ex)

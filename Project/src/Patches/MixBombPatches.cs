@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -6,6 +5,7 @@ namespace ChairLib.Patches;
 
 /// <summary>
 /// Harmony patch on <see cref="MixBomb.AttributeEvent"/> to evaluate custom 3-plant horizontal fusions.
+/// Uses <see cref="Registry.GameplayRegistry.TryGetMixBombRecipes"/> indexed by center plant type.
 /// </summary>
 [HarmonyPatch(typeof(MixBomb), "AttributeEvent")]
 internal static class MixBombPatches
@@ -23,15 +23,16 @@ internal static class MixBombPatches
         var rightPlants = Lawnf.Get1x1Plants(__instance.thePlantColumn + 1, __instance.thePlantRow);
 
         bool matched = false;
-        foreach (var centerPlant in centerPlants)
+        for (int c = 0; c < centerPlants.Count; c++)
         {
+            var centerPlant = centerPlants[c];
             if (centerPlant == null) continue;
+            if (!Core.Gameplay.TryGetMixBombRecipes(centerPlant.thePlantType, out var recipes))
+                continue;
 
-            foreach (var kvp in Core.Gameplay.MixBombFusions)
+            for (int r = 0; r < recipes.Count; r++)
             {
-                var recipe = kvp.Value;
-                if (recipe.Center != centerPlant.thePlantType) continue;
-
+                var recipe = recipes[r];
                 Plant? leftMatch = FindFirst(leftPlants, recipe.Left);
                 Plant? rightMatch = FindFirst(rightPlants, recipe.Right);
 

@@ -51,7 +51,7 @@ internal static class BoardActionPatches
             };
 
             if (immediately)
-                bomb.Explode(null);
+                ChairLog.Warn($"Instant explode requested for custom CherryBomb({(int)bombType}), skipping Explode(null) to prevent NRE.");
 
             __result = bomb;
             return false;
