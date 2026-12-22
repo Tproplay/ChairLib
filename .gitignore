@@ -35,6 +35,12 @@ bld/
 
 # Visual Studio 2015/2017 cache/options directory
 .vs/
+
+# Python virtual environments
+.venv/
+
+# Large game bundle files (exceeds GitHub 100 MB limit)
+*.unity3d
 # Uncomment if you have tasks that create the project's static files in wwwroot
 #wwwroot/
 
