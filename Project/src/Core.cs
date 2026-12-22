@@ -38,6 +38,8 @@ public static class Core
     public static GameplayRegistry Gameplay { get; } = new();
     public static BulletRegistry Bullets { get; } = new();
     public static MediaRegistry Media { get; } = new();
+    public static BuffRegistry Buffs { get; } = new();
+    public static InteractionRegistry Interactions { get; } = new();
 
     internal static void Initialize(HarmonyLib.Harmony harmony)
     {
