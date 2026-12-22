@@ -33,6 +33,9 @@ public static class Core
     public static ZombieRegistry Zombies { get; } = new();
     public static FusionRegistry Fusions { get; } = new();
     public static SkinRegistry Skins { get; } = new();
+    public static TypeTagRegistry TypeTags { get; } = new();
+    public static AlmanacRegistry Almanac { get; } = new();
+    public static GameplayRegistry Gameplay { get; } = new();
 
     internal static void Initialize(HarmonyLib.Harmony harmony)
     {
