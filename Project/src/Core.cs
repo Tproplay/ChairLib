@@ -36,6 +36,8 @@ public static class Core
     public static TypeTagRegistry TypeTags { get; } = new();
     public static AlmanacRegistry Almanac { get; } = new();
     public static GameplayRegistry Gameplay { get; } = new();
+    public static BulletRegistry Bullets { get; } = new();
+    public static MediaRegistry Media { get; } = new();
 
     internal static void Initialize(HarmonyLib.Harmony harmony)
     {

@@ -23,6 +23,7 @@ internal static class ResourcesManagerPatches
         ApplyCustomPlants(__instance);
         ApplyCustomZombies(__instance);
         ApplyCustomSkins(__instance);
+        MediaInjectionPatches.ApplyAll(__instance);
 
         Core.State = RegistrationState.Applied;
     }
