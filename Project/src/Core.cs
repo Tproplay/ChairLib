@@ -40,6 +40,7 @@ public static class Core
     public static MediaRegistry Media { get; } = new();
     public static BuffRegistry Buffs { get; } = new();
     public static InteractionRegistry Interactions { get; } = new();
+    public static LevelRegistry Levels { get; } = new();
 
     internal static void Initialize(HarmonyLib.Harmony harmony)
     {
