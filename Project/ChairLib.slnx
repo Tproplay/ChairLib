@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="BepInEx" />
+    <BuildType Name="MelonLoader" />
+  </Configurations>
+  <Project Path="ChairLib.csproj">
+    <BuildType Solution="BepInEx|*" Project="BepInEx" />
+    <BuildType Solution="MelonLoader|*" Project="MelonLoader" />
+  </Project>
+</Solution>
