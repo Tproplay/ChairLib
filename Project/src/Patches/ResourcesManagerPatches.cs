@@ -135,6 +135,7 @@ internal static class ResourcesManagerPatches
                 if (preview is not null)
                 {
                     preview.hideFlags |= HideFlags.HideAndDontSave | HideFlags.DontUnloadUnusedAsset;
+                    EnsurePreviewRenderable(rm, preview);
                     rm.plantPreviews[plantType] = preview;
 
                     if (!rm._plantPreviews.TryGetValue(plantType, out var previewList) || previewList is null)
@@ -157,6 +158,50 @@ internal static class ResourcesManagerPatches
             catch (Exception ex)
             {
                 ChairLog.Error($"Failed to apply custom plant '{plant.Key}': {ex.Message}");
+            }
+        }
+    }
+
+    internal static void EnsurePreviewRenderable(ResourcesManager? rm, GameObject preview)
+    {
+        // Mouse.LeftClickWithSomeThing() and grid-snap preview require tag == "Preview".
+        if (!preview.CompareTag("Preview"))
+            preview.tag = "Preview";
+        if (!preview.activeSelf)
+            preview.SetActive(true);
+
+        // Match vanilla preview layer and SpriteRenderer sorting so AssetBundle previews
+        // never render behind the lawn or UI.
+        GameObject? refPreview = null;
+        if (rm?.plantPreviews != null && rm.plantPreviews.TryGetValue(PlantType.Peashooter, out var p1) && p1 != null)
+        {
+            refPreview = p1;
+        }
+        else if (rm?._plantPreviews != null && rm._plantPreviews.TryGetValue(PlantType.Peashooter, out var list) && list != null && list.Count > 0)
+        {
+            refPreview = list[0];
+        }
+
+        if (refPreview == null)
+            return;
+
+        preview.layer = refPreview.layer;
+        var refSr = refPreview.GetComponent<SpriteRenderer>();
+        var renderers = preview.GetComponentsInChildren<SpriteRenderer>(true);
+        if (refSr != null && renderers != null)
+        {
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var sr = renderers[i];
+                if (sr == null) continue;
+                sr.enabled = true;
+                sr.sortingLayerID = refSr.sortingLayerID;
+                if (sr.sortingOrder < refSr.sortingOrder)
+                    sr.sortingOrder = refSr.sortingOrder;
+                if (refSr.sharedMaterial != null && (sr.sharedMaterial == null || sr.sharedMaterial.shader != refSr.sharedMaterial.shader))
+                    sr.sharedMaterial = refSr.sharedMaterial;
+                if (sr.color.a <= 0.01f)
+                    sr.color = new Color(sr.color.r, sr.color.g, sr.color.b, 1f);
             }
         }
     }

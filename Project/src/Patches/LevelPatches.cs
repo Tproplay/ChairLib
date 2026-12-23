@@ -139,19 +139,42 @@ internal static class BoardLevelPatches
     }
 }
 
-[HarmonyPatch(typeof(InitBoard))]
-internal static class InitBoardPatches
+/// <summary>
+/// Late-bound patch for <c>InitBoard.Start</c>; skipped cleanly on game builds where it is absent.
+/// </summary>
+[HarmonyPatch]
+internal static class InitBoardStartPatches
 {
-    [HarmonyPatch("Start")]
+    private static MethodInfo? _targetMethod;
+    private static bool _resolved;
+
+    private static bool Prepare() => Resolve() != null;
+
+    private static MethodBase? TargetMethod() => Resolve();
+
+    private static MethodInfo? Resolve()
+    {
+        if (_resolved) return _targetMethod;
+        _resolved = true;
+        _targetMethod = typeof(InitBoard).GetMethod(
+            "Start",
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        return _targetMethod;
+    }
+
     [HarmonyPostfix]
-    private static void Start_Postfix(InitBoard __instance)
+    private static void Postfix(InitBoard __instance)
     {
         if (__instance == null || !Core.Levels.TryGetCurrent(out var level))
             return;
 
         level.OnInitBoard?.Invoke(__instance);
     }
+}
 
+[HarmonyPatch(typeof(InitBoard))]
+internal static class InitBoardPatches
+{
     [HarmonyPatch("PreSelectCard")]
     [HarmonyPostfix]
     private static void PreSelectCard_Postfix(InitBoard __instance)

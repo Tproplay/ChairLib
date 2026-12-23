@@ -5,6 +5,7 @@ using MelonLoader;
 
 [assembly: MelonInfo(typeof(MelonEntry), ChairLib.Core.Name, ChairLib.Core.Version, ChairLib.Core.Author)]
 [assembly: MelonGame("LanPiaoPiao", "PlantsVsZombiesRH")]
+[assembly: HarmonyDontPatchAll]
 
 namespace ChairLib.Platform;
 

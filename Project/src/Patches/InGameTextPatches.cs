@@ -36,14 +36,27 @@ internal static class InGameTextPatches
         if (_resolved) return _showTextMethod;
         _resolved = true;
 
-        _inGameTextType = AccessTools.TypeByName("InGameText")
-                          ?? AccessTools.TypeByName("Il2Cpp.InGameText")
-                          ?? AccessTools.TypeByName("Il2CppCore.InGameText");
+        _inGameTextType = FindType("InGameText", "Il2Cpp.InGameText", "Il2CppCore.InGameText");
         if (_inGameTextType == null) return null;
 
         _instanceProp = _inGameTextType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
         _showTextMethod = _inGameTextType.GetMethod("ShowText", new[] { typeof(string), typeof(float), typeof(bool) });
         return _showTextMethod;
+    }
+
+    private static Type? FindType(params string[] fullNames)
+    {
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        for (int n = 0; n < fullNames.Length; n++)
+        {
+            string name = fullNames[n];
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                var type = assemblies[i].GetType(name, throwOnError: false);
+                if (type != null) return type;
+            }
+        }
+        return null;
     }
 
     internal static void Show(string text, float duration)
