@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>UnitySpriteReplacer</AssemblyName>
     <RootNamespace>UnitySpriteReplacer</RootNamespace>
+    <ApplicationIcon>Data\app.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

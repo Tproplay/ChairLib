@@ -66,8 +66,8 @@ public sealed class ChairSkinDraft
 
     public string AtlasesSummary =>
         Textures.Count == 1
-            ? $"{Textures[0].Width}x{Textures[0].Height}"
-            : $"{Textures.Count} ({string.Join(", ", Textures.Select(t => $"{t.Width}x{t.Height}"))})";
+            ? $"{Textures[0].Name} ({Textures[0].Width}x{Textures[0].Height})"
+            : $"{Textures.Count}: {string.Join(", ", Textures.Select(t => $"{t.Name} ({t.Width}x{t.Height})"))}";
 }
 
 public static class ChairExportService
@@ -86,16 +86,15 @@ public static class ChairExportService
         string authorSlug = Slugify(string.IsNullOrWhiteSpace(author) ? "author" : author);
         string packSlug = Slugify(string.IsNullOrWhiteSpace(packId) ? "pack" : packId);
 
-        return pendingTextures
+        var drafts = pendingTextures
             .GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 string texName = g.First().Name;
-                string slug = Slugify(texName);
                 return new ChairSkinDraft
                 {
-                    Key = $"{authorSlug}.{packSlug}.{slug}",
+                    Key = "",
                     Plant = texName,
                     PlantId = null,
                     DisplayName = $"{Humanize(texName)}",
@@ -103,6 +102,141 @@ public static class ChairExportService
                 };
             })
             .ToList();
+
+        AssignUniqueKeys(drafts, author, packId);
+        return drafts;
+    }
+
+    /// <summary>
+    /// Regenerates keys for all drafts while guaranteeing every key is unique.
+    /// Collisions are disambiguated using the texture name slug (or a numeric suffix).
+    /// </summary>
+    public static void AssignUniqueKeys(IList<ChairSkinDraft> drafts, string author, string packId)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var d in drafts)
+        {
+            string basis = !string.IsNullOrWhiteSpace(d.Plant)
+                ? d.Plant
+                : (d.Textures.Count > 0 ? d.Textures[0].Name : "skin");
+
+            string baseKey = BuildKey(author, packId, basis);
+            string candidate = baseKey;
+
+            if (!seen.Add(candidate))
+            {
+                string texSlug = d.Textures.Count > 0 ? Slugify(d.Textures[0].Name) : "";
+                string plantSlug = Slugify(basis);
+                if (!string.IsNullOrEmpty(texSlug) && !string.Equals(texSlug, plantSlug, StringComparison.OrdinalIgnoreCase))
+                {
+                    string suffix = texSlug.StartsWith(plantSlug + "_", StringComparison.OrdinalIgnoreCase)
+                        ? texSlug[(plantSlug.Length + 1)..]
+                        : texSlug;
+                    candidate = $"{baseKey}_{suffix}";
+                }
+
+                int counter = 2;
+                while (!seen.Add(candidate))
+                {
+                    candidate = $"{baseKey}_{counter}";
+                    counter++;
+                }
+            }
+
+            d.Key = candidate;
+        }
+    }
+
+    /// <summary>
+    /// Merges drafts that share the same normalized Plant Name or Plant ID into one skin entry.
+    /// </summary>
+    public static List<ChairSkinDraft> GroupDraftsByPlant(IReadOnlyList<ChairSkinDraft> drafts, string author, string packId)
+    {
+        var result = new List<ChairSkinDraft>();
+        var byGroup = new Dictionary<string, ChairSkinDraft>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var d in drafts)
+        {
+            string plantNorm = d.Plant.Trim();
+            string groupKey = d.PlantId.HasValue
+                ? $"id:{d.PlantId.Value}"
+                : (!string.IsNullOrWhiteSpace(plantNorm)
+                    ? $"plant:{plantNorm.ToLowerInvariant()}"
+                    : $"key:{d.Key.Trim().ToLowerInvariant()}");
+
+            if (!byGroup.TryGetValue(groupKey, out var target))
+            {
+                target = new ChairSkinDraft
+                {
+                    Key = d.Key,
+                    Plant = d.Plant,
+                    PlantId = d.PlantId,
+                    DisplayName = d.DisplayName,
+                    Textures = new List<TextureEntry>(),
+                };
+                byGroup[groupKey] = target;
+                result.Add(target);
+            }
+
+            foreach (var tex in d.Textures)
+            {
+                if (target.Textures.All(existing => existing.PathId != tex.PathId))
+                    target.Textures.Add(tex);
+            }
+        }
+
+        AssignUniqueKeys(result, author, packId);
+        return result;
+    }
+
+    /// <summary>
+    /// Merges the specified draft row indices into a single skin draft combining all atlases.
+    /// </summary>
+    public static (List<ChairSkinDraft> Drafts, int MergedIndex) MergeDrafts(
+        IReadOnlyList<ChairSkinDraft> drafts,
+        IReadOnlyCollection<int> selectedIndices)
+    {
+        var ordered = selectedIndices.Where(i => i >= 0 && i < drafts.Count).Distinct().OrderBy(i => i).ToList();
+        if (ordered.Count < 2)
+            return (drafts.ToList(), ordered.FirstOrDefault(-1));
+
+        var indexSet = ordered.ToHashSet();
+        var primary = drafts[ordered[0]];
+        var merged = new ChairSkinDraft
+        {
+            Key = primary.Key,
+            Plant = primary.Plant,
+            PlantId = primary.PlantId,
+            DisplayName = primary.DisplayName,
+            Textures = new List<TextureEntry>(),
+        };
+
+        foreach (int idx in ordered)
+        {
+            foreach (var tex in drafts[idx].Textures)
+            {
+                if (merged.Textures.All(existing => existing.PathId != tex.PathId))
+                    merged.Textures.Add(tex);
+            }
+        }
+
+        var result = new List<ChairSkinDraft>();
+        int mergedIndex = -1;
+        for (int i = 0; i < drafts.Count; i++)
+        {
+            if (i == ordered[0])
+            {
+                mergedIndex = result.Count;
+                result.Add(merged);
+            }
+            else if (!indexSet.Contains(i))
+            {
+                result.Add(drafts[i]);
+            }
+        }
+
+        return (result, mergedIndex);
     }
 
     public static string BuildKey(string author, string packId, string plantOrName) =>
