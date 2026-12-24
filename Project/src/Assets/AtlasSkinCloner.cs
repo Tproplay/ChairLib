@@ -39,7 +39,134 @@ public sealed class AtlasSkinCloner
     private readonly Dictionary<string, string?> _singleNameFallback = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Texture2D> _textureCache;
     private readonly Dictionary<int, Sprite> _spriteCache = new();
+    private readonly HashSet<int> _createdSpriteIds = new();
+    private readonly HashSet<int> _noMatchSpriteIds = new();
     private readonly string _skinKey;
+    private bool? _hasAnyTextureInMemory;
+
+    private static readonly Dictionary<string, AtlasSkinCloner> ClonersBySkinKey = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<int, AtlasSkinCloner> ActiveClonersByPlantId = new();
+    private static readonly List<TrackedPlantInstance> ActiveInstances = new();
+    private static readonly HashSet<int> TrackedInstanceIds = new();
+
+    private readonly struct TrackedPlantInstance
+    {
+        public readonly Plant Plant;
+        public readonly int InstanceId;
+        public readonly SpriteRenderer[] Renderers;
+        public readonly int[] LastSeenSpriteIds;
+        public readonly AtlasSkinCloner Cloner;
+
+        public TrackedPlantInstance(Plant plant, int instanceId, SpriteRenderer[] renderers, AtlasSkinCloner cloner)
+        {
+            Plant = plant;
+            InstanceId = instanceId;
+            Renderers = renderers;
+            LastSeenSpriteIds = new int[renderers.Length];
+            Cloner = cloner;
+        }
+    }
+
+    public static void RegisterCloner(string skinKey, AtlasSkinCloner cloner)
+    {
+        if (string.IsNullOrWhiteSpace(skinKey) || cloner is null)
+            return;
+
+        ClonersBySkinKey[skinKey.Trim()] = cloner;
+    }
+
+    public static void SetActivePlantSkin(int plantId, string? skinKey)
+    {
+        if (!string.IsNullOrWhiteSpace(skinKey) && ClonersBySkinKey.TryGetValue(skinKey.Trim(), out AtlasSkinCloner? cloner))
+            ActiveClonersByPlantId[plantId] = cloner;
+        else
+            ActiveClonersByPlantId.Remove(plantId);
+    }
+
+    public static void TrackPlant(Plant? plant)
+    {
+        if (plant == null)
+            return;
+
+        int plantId = (int)plant.thePlantType;
+        if (!ActiveClonersByPlantId.TryGetValue(plantId, out AtlasSkinCloner? cloner))
+            return;
+
+        int instanceId = plant.GetInstanceID();
+        if (!TrackedInstanceIds.Add(instanceId))
+            return;
+
+        var renderers = plant.GetComponentsInChildren<SpriteRenderer>(true);
+        if (renderers == null || renderers.Length == 0)
+        {
+            TrackedInstanceIds.Remove(instanceId);
+            return;
+        }
+
+        var tracked = new TrackedPlantInstance(plant, instanceId, renderers, cloner);
+        cloner.ApplyToRenderers(tracked.Renderers, tracked.LastSeenSpriteIds);
+        ActiveInstances.Add(tracked);
+    }
+
+    /// <summary>
+    /// Re-applies atlas sprite replacements on tracked plants after Unity's Animator
+    /// evaluates so clips that key <c>m_Sprite</c> directly (e.g. Present -> PresentOpen)
+    /// do not revert back to vanilla sprites on the lawn.
+    /// </summary>
+    public static void TickActiveInstances()
+    {
+        for (int i = ActiveInstances.Count - 1; i >= 0; i--)
+        {
+            TrackedPlantInstance tracked = ActiveInstances[i];
+            if (tracked.Plant == null)
+            {
+                TrackedInstanceIds.Remove(tracked.InstanceId);
+                int last = ActiveInstances.Count - 1;
+                ActiveInstances[i] = ActiveInstances[last];
+                ActiveInstances.RemoveAt(last);
+                continue;
+            }
+
+            tracked.Cloner.ApplyToRenderers(tracked.Renderers, tracked.LastSeenSpriteIds);
+        }
+    }
+
+    private void ApplyToRenderers(SpriteRenderer[] renderers, int[] lastSeenSpriteIds)
+    {
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            SpriteRenderer? sr = renderers[i];
+            if (sr == null)
+                continue;
+
+            Sprite? current = sr.sprite;
+            if (current == null)
+            {
+                lastSeenSpriteIds[i] = 0;
+                continue;
+            }
+
+            int spriteId = current.GetInstanceID();
+            if (spriteId == lastSeenSpriteIds[i])
+                continue;
+
+            if (_createdSpriteIds.Contains(spriteId) || _noMatchSpriteIds.Contains(spriteId))
+            {
+                lastSeenSpriteIds[i] = spriteId;
+                continue;
+            }
+
+            if (TryGetReplacementSprite(current, out Sprite? replacement) && replacement != null)
+            {
+                sr.sprite = replacement;
+                lastSeenSpriteIds[i] = replacement.GetInstanceID();
+            }
+            else
+            {
+                lastSeenSpriteIds[i] = spriteId;
+            }
+        }
+    }
 
     public AtlasSkinCloner(
         string skinKey,
@@ -117,13 +244,40 @@ public sealed class AtlasSkinCloner
             }
         }
 
-        if (replacedCount == 0)
+        if (replacedCount == 0 && !HasMatchingTextureInMemory())
         {
             Object.Destroy(clone);
             return null;
         }
 
         return clone;
+    }
+
+    private bool HasMatchingTextureInMemory()
+    {
+        if (_hasAnyTextureInMemory.HasValue)
+            return _hasAnyTextureInMemory.Value;
+
+        var allTextures = Resources.FindObjectsOfTypeAll<Texture2D>();
+        bool found = false;
+        if (allTextures != null)
+        {
+            for (int i = 0; i < allTextures.Length; i++)
+            {
+                Texture2D? tex = allTextures[i];
+                if (tex == null)
+                    continue;
+
+                if (TryResolvePng(tex.name, tex.width, tex.height, out _))
+                {
+                    found = true;
+                    break;
+                }
+            }
+        }
+
+        _hasAnyTextureInMemory = found;
+        return found;
     }
 
     private bool TryResolvePng(string textureName, int width, int height, out string pngPath)
@@ -165,8 +319,14 @@ public sealed class AtlasSkinCloner
             return true;
         }
 
-        if (!TryResolvePng(origTex.name, origTex.width, origTex.height, out string pngPath))
+        if (_noMatchSpriteIds.Contains(spriteId))
             return false;
+
+        if (!TryResolvePng(origTex.name, origTex.width, origTex.height, out string pngPath))
+        {
+            _noMatchSpriteIds.Add(spriteId);
+            return false;
+        }
 
         Texture2D? newTex = LoadOrGetTexture(pngPath, origTex.name);
         if (newTex == null)
@@ -209,6 +369,7 @@ public sealed class AtlasSkinCloner
         created.hideFlags |= HideFlags.HideAndDontSave | HideFlags.DontUnloadUnusedAsset;
 
         _spriteCache[spriteId] = created;
+        _createdSpriteIds.Add(created.GetInstanceID());
         replacement = created;
         return true;
     }

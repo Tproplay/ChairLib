@@ -1,5 +1,6 @@
 #if MELONLOADER
 using System.IO;
+using ChairLib.Assets;
 using ChairLib.Platform;
 using MelonLoader;
 
@@ -19,6 +20,11 @@ public sealed class MelonEntry : MelonMod
             msg => LoggerInstance.Error(msg));
 
         Core.Initialize(HarmonyInstance);
+    }
+
+    public override void OnLateUpdate()
+    {
+        AtlasSkinCloner.TickActiveInstances();
     }
 
     public override void OnDeinitializeMelon()

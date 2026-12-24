@@ -1,9 +1,10 @@
+using ChairLib.Assets;
 using HarmonyLib;
 
 namespace ChairLib.Patches;
 
 /// <summary>
-/// Harmony patches on <see cref="Plant"/> lifecycle events (OnMix callbacks).
+/// Harmony patches on <see cref="Plant"/> lifecycle events (OnMix callbacks and atlas skin tracking).
 /// </summary>
 [HarmonyPatch(typeof(Plant))]
 internal static class PlantLifecyclePatches
@@ -13,6 +14,7 @@ internal static class PlantLifecyclePatches
     private static void Start_Postfix(Plant __instance)
     {
         if (__instance == null) return;
+        AtlasSkinCloner.TrackPlant(__instance);
         if (!Core.Gameplay.TryGetOnMixEvents(__instance.firstParent, __instance.secondParent, out var actions))
             return;
 

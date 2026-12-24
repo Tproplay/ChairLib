@@ -264,6 +264,7 @@ public static class ChairPackLoader
             }
 
             var atlasCloner = new AtlasSkinCloner(key, resolvedAtlases, packTextureCache);
+            AtlasSkinCloner.RegisterCloner(key, atlasCloner);
             definition = targetPlantId.HasValue
                 ? new PlantSkinDefinition(key, targetPlantId.Value, displayName, author, version,
                     prefabBuilder: basePrefab => atlasCloner.BuildClonedVariant(basePrefab, $"{key}_Prefab")!,

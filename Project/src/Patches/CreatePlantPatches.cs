@@ -1,3 +1,4 @@
+using ChairLib.Assets;
 using HarmonyLib;
 
 namespace ChairLib.Patches;
@@ -14,6 +15,7 @@ internal static class CreatePlantPatches
     private static void SetPlant_Postfix(ref Plant __result)
     {
         if (__result == null) return;
+        AtlasSkinCloner.TrackPlant(__result);
         var type = __result.thePlantType;
         if (Core.Plants.TryGet((int)type, out _) || Core.TypeTags.HasAnyPlantOverride(type))
         {

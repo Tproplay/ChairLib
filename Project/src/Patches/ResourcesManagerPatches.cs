@@ -71,7 +71,20 @@ internal static class ResourcesManagerPatches
     [HarmonyPostfix]
     private static void SetSkin_Postfix(PlantType thePlantType, int index)
     {
-        Core.Skins.SetSelectedSkin((int)thePlantType, index);
+        int plantId = (int)thePlantType;
+        Core.Skins.SetSelectedSkin(plantId, index);
+
+        string? activeKey = null;
+        var customSkins = Core.Skins.GetForPlant(plantId);
+        for (int i = 0; i < customSkins.Count; i++)
+        {
+            if (customSkins[i].AssignedSkinIndex == index)
+            {
+                activeKey = customSkins[i].Key;
+                break;
+            }
+        }
+        AtlasSkinCloner.SetActivePlantSkin(plantId, activeKey);
     }
 
     [HarmonyPatch(nameof(ResourcesManager.SkinListToDic))]
